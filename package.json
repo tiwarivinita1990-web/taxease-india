@@ -1,0 +1,15 @@
+{
+  "name": "taxease-india",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TaxEase India — TY 2026-27 (Income-tax Act, 2025 & Budget 2026) Tax Regime Comparator, Bilingual AIS/26AS Reader, F&O/44ADA Audit Calculator, and CA-Ready Report Vault",
+  "scripts": {
+    "build": "node scripts/build-site.mjs",
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node src/tests/verify-tax-engine.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

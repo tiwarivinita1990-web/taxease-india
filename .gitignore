@@ -1,0 +1,21 @@
+# Dependencies & virtual environments
+node_modules/
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# SQLite databases & runtime artifacts
+backend/*.db
+backend/*.sqlite
+backend/*.sqlite3
+*.log
+
+# Build output (generated in CI / local build)
+dist/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
