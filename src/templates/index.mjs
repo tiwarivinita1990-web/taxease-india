@@ -127,6 +127,27 @@ export const INDEX_BODY_HTML = `
         </div>
       </div>
 
+      <div class="surface-card" id="local-fetch-bar" style="margin-bottom:16px; border-left:4px solid #0F766E; background:#F8FAFC;">
+        <div class="toolbar-row" style="gap:12px; align-items:center;">
+          <div style="flex:1; min-width:240px;">
+            <strong style="display:block; font-size:0.98rem;">Fetch Local Data from Your Computer (Salary Slip PDF · Form 16 PDF · AIS / 26AS PDF / CSV / JSON)</strong>
+            <span class="small-muted">100% browser-side PDF parsing via local pdf.js — auto-fills Salary, Basic, PF (80C), TDS &amp; Reconciliation without uploading your file.</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <label class="file-input-label" style="margin:0;">
+              <span>Upload Salary / Form 16 / AIS PDF</span>
+              <input type="file" id="top-doc-upload" accept=".pdf,.json,.csv,.txt" />
+            </label>
+            <input type="password" id="top-doc-password" placeholder="PDF Password (if locked)" style="width:170px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
+            <label class="checkbox-row" style="margin:0; font-size:0.84rem;" title="Multiply monthly Salary Slip figures by 12 for full financial year">
+              <input type="checkbox" id="chk-annualize-payslip" checked />
+              <span>12× Annualize Monthly Slip</span>
+            </label>
+          </div>
+        </div>
+        <div id="top-doc-status" class="notice notice--info" hidden style="margin-top:10px;"></div>
+      </div>
+
       <div class="preset-strip" role="group" aria-label="Quick taxpayer scenarios">
         <button type="button" class="btn-chip" data-preset="zeroTaxSalaried">Salaried ₹12.75L (Zero Tax)</button>
         <button type="button" class="btn-chip is-active" data-preset="salariedEquity">Salaried ₹18L + Equity Gains</button>
@@ -396,17 +417,18 @@ export const INDEX_BODY_HTML = `
       <div class="surface-card">
         <div class="upload-row">
           <label class="file-input-label">
-            <span>Upload AIS JSON / 26AS CSV / Form 16 TXT</span>
-            <input type="file" id="ais-file-upload" accept=".json,.csv,.txt" />
+            <span>Upload Salary PDF / Form 16 PDF / AIS / 26AS</span>
+            <input type="file" id="ais-file-upload" accept=".pdf,.json,.csv,.txt" />
           </label>
+          <input type="password" id="ais-pdf-password" placeholder="PDF Password (if locked)" style="width:170px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
           <button type="button" id="btn-sample-ais-json" class="btn btn-secondary">Load Sample Salaried + F&amp;O AIS JSON</button>
           <button type="button" id="btn-sample-26as-csv" class="btn btn-secondary">Load Sample Freelancer 26AS CSV</button>
           <button type="button" id="btn-sample-form16" class="btn btn-secondary">Load Sample Form 16 Summary</button>
         </div>
 
         <div class="field">
-          <label for="ais-raw-input">Paste Raw AIS JSON, Form 26AS CSV, or Form 16 Text <span class="field-hint">Zero data leaves your device</span></label>
-          <textarea id="ais-raw-input" rows="6" placeholder="Paste AIS JSON, Form 26AS CSV rows, or click one of the 1-click sample loaders above…"></textarea>
+          <label for="ais-raw-input">Paste Raw Text or Extracted Salary/Form 16 PDF Text (or AIS JSON / 26AS CSV) <span class="field-hint">Zero data leaves your device</span></label>
+          <textarea id="ais-raw-input" rows="6" placeholder="Upload a Salary Slip PDF / Form 16 PDF / AIS JSON / Form 26AS CSV above, or paste raw text here…"></textarea>
         </div>
 
         <div class="toolbar-row" style="margin-top:12px;">
@@ -698,8 +720,13 @@ export const INDEX_BODY_HTML = `
             <input type="text" id="vault-notes" placeholder="e.g., Pending HDFC Form 16A check before 31 Jul 2027" />
           </div>
         </div>
-        <div style="margin-bottom:18px;">
+        <div style="margin-bottom:18px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <button type="button" id="btn-vault-save-inline" class="btn btn-primary">Save Current Computation to Vault</button>
+          <button type="button" id="btn-vault-export-json" class="btn btn-secondary">Export Local Backup (.json)</button>
+          <label class="file-input-label" style="margin:0;">
+            <span>Import Local Backup (.json)</span>
+            <input type="file" id="vault-import-file" accept=".json" />
+          </label>
         </div>
 
         <div class="table-wrap">

@@ -67,10 +67,59 @@ export function parseCsvRows(text) {
   });
 }
 
+function extractTrailingAmount(line) {
+  // Strip Indian Income-Tax section tags and dates so numbers like 17(1), 10(13A), 192, 80CCD(2), 2026 are not misread as INR amounts
+  const cleaned = String(line || '')
+    .replace(/\b(?:u\/s|sec(?:tion)?\.?)\s*\d+[A-Za-z]*(?:\([^)]*\))?/gi, ' ')
+    .replace(/\b(?:17\(1\)|17\(2\)|17\(3\)|10\(13A\)|10\(14\)|16\(ia\)|16\(ii\)|80CCD\([^)]*\)|80C|80D|80TTA|192|194[A-Z]{0,2}|SFT-\d+)\b/gi, ' ')
+    .replace(/\b\d{1,2}[-/][A-Za-z0-9]{2,3}[-/]\d{2,4}\b/g, ' ');
+  const matches = cleaned.match(/(?:₹|Rs\.?|INR)?\s*-?\d[\d,]*(?:\.\d{1,2})?/gi);
+  if (!matches || matches.length === 0) return 0;
+  // Prefer the rightmost column value on the horizontal line
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const val = toNum(matches[i]);
+    if (Math.abs(val) >= 1) return Math.abs(val);
+  }
+  return 0;
+}
+
+function findLineAmount(lines, patternList) {
+  for (const pat of patternList) {
+    for (const line of lines) {
+      if (pat.test(line)) {
+        const amt = extractTrailingAmount(line);
+        if (amt > 0) return amt;
+      }
+    }
+  }
+  return 0;
+}
+
 function detectFormat(rawText) {
   const trimmed = String(rawText || '').trim();
   if (!trimmed) return 'empty';
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'json';
+
+  const hasMonthlySlipCue =
+    /(?:pay\s*slip|salary\s*slip|wage\s*slip|earnings?\s+.*deductions?|gross\s*earnings?|net\s*pay|take\s*home|basic\s*(?:pay|salary)|for\s+the\s+month)/i.test(trimmed) &&
+    !/certificate\s+under\s+section\s*203|form\s*(?:no\.?)?\s*16\b/i.test(trimmed);
+  if (hasMonthlySlipCue) return 'salary-pdf';
+
+  const hasForm16PdfCue =
+    /(?:form\s*(?:no\.?)?\s*16\b|certificate\s+under\s+section\s*203|salary\s+as\s+per\s+provisions\s+contained\s+in\s+sec|income\s+chargeable\s+under\s+the\s+head\s*['"]?salaries)/i.test(trimmed);
+  if (hasForm16PdfCue) {
+    const colonLines = trimmed.split('\n').filter((l) => l.includes(':')).length;
+    if (colonLines >= 3 && !/certificate\s+under\s+section\s*203/i.test(trimmed)) {
+      return 'form16';
+    }
+    return 'form16-pdf';
+  }
+
+  const hasAisPdfCue =
+    /(?:annual\s+information\s+statement|taxpayer\s+information\s+summary|form\s*26as|annual\s+tax\s+statement)/i.test(trimmed) ||
+    (/(?:192|194A|194J|194C|194I|SFT-016|SFT-017)/i.test(trimmed) && !trimmed.includes(','));
+  if (hasAisPdfCue && !trimmed.includes(',')) return 'ais-pdf';
+
   if (/form\s*16/i.test(trimmed) && trimmed.includes(':') && !trimmed.includes(',')) return 'form16';
   if (trimmed.includes(',') && trimmed.split('\n').length >= 2) return 'csv';
   if (trimmed.includes(':')) return 'form16';
@@ -78,15 +127,16 @@ function detectFormat(rawText) {
 }
 
 /**
- * Parses AIS JSON, Form 26AS CSV, or Form 16 summary text into unified entries,
- * comparator prefill metrics, and mismatch/reconciliation alerts.
+ * Parses AIS JSON, Form 26AS CSV, Form 16 PDF/Text, Salary Slip PDF, or AIS/26AS PDF
+ * into unified entries, comparator prefill metrics, and mismatch/reconciliation alerts.
  */
-export function parseTaxDocument(rawText) {
+export function parseTaxDocument(rawText, options = {}) {
   const format = detectFormat(rawText);
   if (format === 'empty') {
-    throw new Error('Paste or upload an AIS JSON, Form 26AS CSV, or Form 16 summary first.');
+    throw new Error('Upload a Salary Slip PDF, Form 16 PDF, AIS JSON/PDF, or Form 26AS CSV first.');
   }
 
+  const annualizePayslip = options.annualizePayslip !== false;
   const entries = [];
   const alerts = [];
   const meta = {
@@ -94,10 +144,13 @@ export function parseTaxDocument(rawText) {
     pan: '—',
     taxYear: '2026-27',
     taxpayerName: 'Taxpayer',
+    isMonthlyPayslip: false,
+    annualMultiplier: 1,
   };
 
   const prefill = {
     grossSalary: 0,
+    basicPlusDa: 0,
     businessProfit: 0,
     savingsInterest: 0,
     otherIncome: 0,
@@ -107,6 +160,7 @@ export function parseTaxDocument(rawText) {
     hraExemption: 0,
     sec80C: 0,
     sec80D: 0,
+    otherOldDeductions: 0,
     tdsPaid: 0,
     isPresumptive: false,
   };
@@ -377,6 +431,154 @@ export function parseTaxDocument(rawText) {
         en: `Mixed 194J (Professional) + 194C (Contractor) receipts detected. Verify whether contractor receipts belong to the same profession or require separate accounting in ITR-3/ITR-4.`,
         hi: `आपके 26AS में 194J (पेशेवर) और 194C (ठेका) दोनों प्रविष्टियाँ हैं — ITR में इन्हें सही व्यवसाय कोड के अंतर्गत वर्गीकृत करें।`,
       });
+    }
+  } else if (format === 'salary-pdf') {
+    const panMatch = rawText.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
+    meta.pan = panMatch ? panMatch[1] : '—';
+    const empMatch = rawText.split('\n').map((l) => l.trim()).find((l) => /(?:pvt\.?\s*ltd|limited|llp|technologies|systems|solutions|services|corp|inc\.?)/i.test(l));
+    meta.taxpayerName = empMatch ? empMatch.slice(0, 60) : 'Salary Slip Employer';
+
+    const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+    const basic = findLineAmount(lines, [/\bbasic\s*(?:pay|salary)\b/i, /^\s*basic\b/i]);
+    const da = findLineAmount(lines, [/\bdearness\s*allowance|\bda\b/i]);
+    const hra = findLineAmount(lines, [/\b(?:house\s*rent\s*allowance|hra)\b/i]);
+    const specialAllow = findLineAmount(lines, [/\b(?:special\s*allowance|conveyance|medical|lta|bonus|variable)\b/i]);
+    let grossSal = findLineAmount(lines, [
+      /\bgross\s*(?:earnings?|salary|pay|emoluments?)\b/i,
+      /\btotal\s*earnings?\b/i,
+      /\bmonthly\s*ctc\b/i,
+    ]);
+    if (grossSal === 0 && (basic > 0 || hra > 0)) {
+      grossSal = basic + da + hra + specialAllow;
+    }
+
+    const epf = findLineAmount(lines, [/\b(?:epf|pf\s*employee|provident\s*fund|employee\s*pf)\b/i]);
+    const ptax = findLineAmount(lines, [/\b(?:prof\.?\s*tax|professional\s*tax|p\.?\s*tax)\b/i]);
+    const tdsLine = findLineAmount(lines, [/\b(?:income\s*tax|tds\s*deducted|tds\b|tax\s*deducted)\b/i]);
+    const netPay = findLineAmount(lines, [/\b(?:net\s*pay|net\s*salary|take\s*home)\b/i]);
+
+    const looksMonthly =
+      /(?:for\s+the\s+month|pay\s*period|monthly\s*salary|payslip|pay\s*slip|salary\s*slip)/i.test(rawText) ||
+      (grossSal > 0 && grossSal < 350000);
+    meta.isMonthlyPayslip = looksMonthly;
+    const mult = looksMonthly && annualizePayslip ? 12 : 1;
+    meta.annualMultiplier = mult;
+
+    prefill.grossSalary = Math.round(grossSal * mult);
+    prefill.basicPlusDa = Math.round((basic + da) * mult);
+    prefill.hraExemption = Math.round(hra * 0.6 * mult); // conservative starting estimate
+    prefill.sec80C = Math.round(Math.min(150000, epf * mult));
+    prefill.otherOldDeductions = Math.round(ptax * mult);
+    totalIncomeCredits = prefill.grossSalary;
+    totalTdsCredited = Math.round(tdsLine * mult);
+
+    if (looksMonthly) {
+      alerts.push({
+        severity: 'info',
+        en: `Monthly Salary Slip detected (Gross ₹${grossSal.toLocaleString('en-IN')}/mo, TDS ₹${tdsLine.toLocaleString('en-IN')}/mo). ${annualizePayslip ? 'Multiplied by 12×' : 'Using 1× raw month'} -> Annual Salary ₹${prefill.grossSalary.toLocaleString('en-IN')}.`,
+        hi: `मासिक सैलरी स्लिप पहचानी गई (मासिक ग्रॉस ₹${grossSal.toLocaleString('en-IN')}, TDS ₹${tdsLine.toLocaleString('en-IN')})। ${annualizePayslip ? '12× से वार्षिक आय ₹' + prefill.grossSalary.toLocaleString('en-IN') + ' भरी गई।' : '1× मान उपयोग किया गया।'}`,
+      });
+    }
+
+    entries.push({
+      id: 'payslip-1',
+      sourceType: looksMonthly ? `Salary Slip PDF (${mult}×)` : 'Annual Salary PDF',
+      sectionKey: 'FORM16',
+      rawSection: 'Sec 192 / Salary',
+      party: meta.taxpayerName,
+      tan: meta.pan,
+      amount: prefill.grossSalary,
+      tds: totalTdsCredited,
+      note: `Basic+DA: ₹${prefill.basicPlusDa.toLocaleString('en-IN')} | PF (80C): ₹${prefill.sec80C.toLocaleString('en-IN')}${netPay ? ` | Slip Net Pay: ₹${netPay.toLocaleString('en-IN')}` : ''}`,
+    });
+  } else if (format === 'form16-pdf') {
+    const panMatch = rawText.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
+    const tanMatch = rawText.match(/\b([A-Z]{4}[0-9]{5}[A-Z])\b/);
+    meta.pan = panMatch ? panMatch[1] : '—';
+
+    const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+    const grossSal = findLineAmount(lines, [
+      /\bgross\s*salary\b.*?\btotal\b/i,
+      /\bsalary\s+as\s+per\s+provisions\s+contained\s+in\s+sec(?:tion)?\.?\s*17\(1\)/i,
+      /\b17\(1\)\b/i,
+      /\bgross\s*salary\b/i,
+      /\bincome\s+chargeable\s+under\s+the\s+head\s*['"]?salaries/i,
+    ]);
+    const hraExempt = findLineAmount(lines, [
+      /\bhouse\s*rent\s*allowance\b/i,
+      /\b10\(13A\)\b/i,
+      /\ballowance[s]?\s+to\s+the\s+extent\s+exempt.*10\(13A\)/i,
+    ]);
+    const basicPay = findLineAmount(lines, [/\bbasic\s*(?:salary|pay)\b/i]);
+    const nps80ccd2 = findLineAmount(lines, [/80CCD\s*\(2\)/i]);
+    const s80c = findLineAmount(lines, [/\b(?:deductions?\s+under\s+)?section\s*80C\b/i, /\b80C\b/i]);
+    const s80d = findLineAmount(lines, [/\b80D\b/i, /\bhealth\s+insurance\s+premium\b/i]);
+    const tdsPaid = findLineAmount(lines, [
+      /\btotal\s+(?:amount\s+of\s+)?tax\s+deducted/i,
+      /\btotal\s+tds\s+deducted/i,
+      /\btax\s+deposited\s*\/?\s*remitted/i,
+      /\bnet\s+tax\s+payable\b/i,
+    ]);
+
+    prefill.grossSalary = Math.round(grossSal);
+    prefill.basicPlusDa = Math.round(basicPay);
+    prefill.hraExemption = Math.round(hraExempt);
+    prefill.employerNps80CCD2 = Math.round(nps80ccd2);
+    prefill.sec80C = Math.round(s80c);
+    prefill.sec80D = Math.round(s80d);
+
+    totalIncomeCredits = Math.round(grossSal);
+    totalTdsCredited = Math.round(tdsPaid);
+
+    entries.push({
+      id: 'f16-pdf-1',
+      sourceType: 'Form 16 PDF',
+      sectionKey: 'FORM16',
+      rawSection: 'Form 16 Part A/B',
+      party: 'Employer (Form 16 PDF)',
+      tan: tanMatch ? tanMatch[1] : '—',
+      amount: Math.round(grossSal),
+      tds: Math.round(tdsPaid),
+      note: `HRA: ₹${Math.round(hraExempt).toLocaleString('en-IN')} | 80C: ₹${Math.round(s80c).toLocaleString('en-IN')} | 80D: ₹${Math.round(s80d).toLocaleString('en-IN')}`,
+    });
+  } else if (format === 'ais-pdf') {
+    const panMatch = rawText.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
+    meta.pan = panMatch ? panMatch[1] : '—';
+    const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+
+    const salAmt = findLineAmount(lines, [/\b192\b.*\bsalar/i, /\bsalary\s+credited\b/i, /\bemployer.*salar/i]);
+    const salTds = findLineAmount(lines, [/\btotal\s+tds.*192\b/i, /\b192\b.*tds/i]) || 0;
+    const intAmt = findLineAmount(lines, [/\b194A\b/i, /\binterest\s+from\s+savings\b/i, /\binterest\s+from\s+deposit\b/i, /\bSFT-?016\b/i]);
+    const profAmt = findLineAmount(lines, [/\b194J\b/i, /\bprofessional\s+fees\b/i]);
+    const divAmt = findLineAmount(lines, [/\bdividend\s+income\b/i, /\bsec\.?\s*194\b.*dividend/i]);
+    const totalTaxAmt = findLineAmount(lines, [/\btotal\s+tax\s+(?:deducted|deposited)/i, /\btotal\s+tds/i]);
+
+    prefill.grossSalary = Math.round(salAmt);
+    prefill.otherIncome = Math.round(intAmt + divAmt);
+    if (profAmt > 0) {
+      prefill.businessProfit = Math.round(profAmt * 0.5);
+      prefill.isPresumptive = true;
+    }
+
+    totalIncomeCredits = Math.round(salAmt + intAmt + profAmt + divAmt);
+    totalTdsCredited = Math.round(totalTaxAmt || salTds);
+
+    if (salAmt > 0) {
+      entries.push({ id: 'ais-pdf-192', sourceType: 'AIS/26AS PDF', sectionKey: '192', rawSection: '192 Salary', party: 'Employer', tan: '—', amount: salAmt, tds: salTds, note: 'Extracted from PDF' });
+    }
+    if (intAmt > 0) {
+      entries.push({ id: 'ais-pdf-194A', sourceType: 'AIS/26AS PDF', sectionKey: '194A', rawSection: '194A / SFT Interest', party: 'Banks / Deposits', tan: '—', amount: intAmt, tds: 0, note: 'Bank Interest' });
+    }
+    if (divAmt > 0) {
+      entries.push({ id: 'ais-pdf-194', sourceType: 'AIS/26AS PDF', sectionKey: '194', rawSection: '194 Dividend', party: 'Listed Equities', tan: '—', amount: divAmt, tds: 0, note: 'Dividends' });
+    }
+    if (profAmt > 0) {
+      entries.push({ id: 'ais-pdf-194J', sourceType: 'AIS/26AS PDF', sectionKey: '194J', rawSection: '194J Professional', party: 'Clients', tan: '—', amount: profAmt, tds: 0, note: 'Eligible 44ADA 50%' });
+    }
+    if (entries.length === 0 && totalIncomeCredits === 0) {
+      const fallbackAmt = findLineAmount(lines, [/\btotal\b/i, /\bamount\b/i]);
+      totalIncomeCredits = fallbackAmt;
+      entries.push({ id: 'ais-pdf-gen', sourceType: 'PDF Summary', sectionKey: 'GENERIC', rawSection: 'PDF Extracted', party: 'Uploaded PDF', tan: '—', amount: fallbackAmt, tds: totalTdsCredited, note: 'Review & adjust below' });
     }
   } else {
     // Form 16 key-value parser

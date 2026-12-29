@@ -43,6 +43,9 @@ fs.copyFileSync(
 );
 copyDir(path.join(ROOT, 'src', 'js'), path.join(DIST, 'assets', 'js'));
 copyDir(path.join(ROOT, 'src', 'data'), path.join(DIST, 'assets', 'data'));
+if (fs.existsSync(path.join(ROOT, 'src', 'vendor'))) {
+  copyDir(path.join(ROOT, 'src', 'vendor'), path.join(DIST, 'assets', 'vendor'));
+}
 
 // Render Pages
 const pages = [

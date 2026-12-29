@@ -236,4 +236,89 @@ check('Form 16 vs AIS Reconciler detects salary/TDS mismatch & flags Schedule FA
   assert.equal(clean.flags.length, 0);
 });
 
+const { extractPdfTextFromBytes, reconstructPdfLinesFromItems } = await import('../js/pdf-reader.js');
+
+check('Monthly Salary Slip PDF & Form 16 PDF text parsers extract salary, Basic, 80C, and TDS cleanly', () => {
+  const slipText = `ACME TECH INDIA PVT LTD
+PAYSLIP FOR NOVEMBER 2026  Employee PAN: ABCDE1234F
+Basic Salary  75,000.00
+House Rent Allowance (HRA)  30,000.00
+Special Allowance  45,000.00
+Gross Earnings  1,50,000.00
+EPF Employee Contribution  9,000.00
+Professional Tax  200.00
+Income Tax / TDS  16,500.00`;
+
+  const annualParsed = parseTaxDocument(slipText, { annualizePayslip: true });
+  assert.equal(annualParsed.meta.format, 'salary-pdf');
+  assert.equal(annualParsed.meta.isMonthlyPayslip, true);
+  assert.equal(annualParsed.meta.pan, 'ABCDE1234F');
+  assert.equal(annualParsed.prefill.grossSalary, 1800000);
+  assert.equal(annualParsed.prefill.basicPlusDa, 900000);
+  assert.equal(annualParsed.prefill.sec80C, 108000);
+  assert.equal(annualParsed.prefill.otherOldDeductions, 2400);
+  assert.equal(annualParsed.prefill.tdsPaid, 198000);
+
+  const rawMonthParsed = parseTaxDocument(slipText, { annualizePayslip: false });
+  assert.equal(rawMonthParsed.prefill.grossSalary, 150000);
+  assert.equal(rawMonthParsed.prefill.tdsPaid, 16500);
+
+  const form16PdfText = `FORM NO. 16
+Certificate under section 203 of the Income-tax Act
+PAN of the Employee: BXYZK5678M   TAN of Deductor: MUMT12345A
+Salary as per provisions contained in section 17(1)   21,60,000.00
+Allowance to the extent exempt u/s 10(13A) HRA   1,80,000.00
+Employer NPS contribution u/s 80CCD(2)   90,000.00
+Deductions under section 80C   1,50,000.00
+Deduction u/s 80D Health Insurance   25,000.00
+Total amount of tax deducted u/s 192   2,45,000.00`;
+
+  const f16Parsed = parseTaxDocument(form16PdfText);
+  assert.equal(f16Parsed.meta.format, 'form16-pdf');
+  assert.equal(f16Parsed.meta.pan, 'BXYZK5678M');
+  assert.equal(f16Parsed.prefill.grossSalary, 2160000);
+  assert.equal(f16Parsed.prefill.hraExemption, 180000);
+  assert.equal(f16Parsed.prefill.employerNps80CCD2, 90000);
+  assert.equal(f16Parsed.prefill.sec80C, 150000);
+  assert.equal(f16Parsed.prefill.sec80D, 25000);
+  assert.equal(f16Parsed.prefill.tdsPaid, 245000);
+});
+
+check('reconstructPdfLinesFromItems aligns multi-column PDF coordinates & feeds Salary parser', async () => {
+  const unorderedItems = [
+    { str: '11,000.00', transform: [1, 0, 0, 1, 350, 675] },
+    { str: 'SOLARIS SYSTEMS PVT LTD - PAYSLIP DEC 2026', transform: [1, 0, 0, 1, 40, 780] },
+    { str: '60,000.00', transform: [1, 0, 0, 1, 350, 725] },
+    { str: 'PAN: PQRST9012L', transform: [1, 0, 0, 1, 40, 755] },
+    { str: 'Gross Earnings', transform: [1, 0, 0, 1, 40, 700] },
+    { str: 'Basic Salary', transform: [1, 0, 0, 1, 40, 725] },
+    { str: 'Income Tax / TDS', transform: [1, 0, 0, 1, 40, 675] },
+    { str: '1,20,000.00', transform: [1, 0, 0, 1, 350, 700] },
+  ];
+  const lines = reconstructPdfLinesFromItems(unorderedItems);
+  assert.equal(lines[0], 'SOLARIS SYSTEMS PVT LTD - PAYSLIP DEC 2026');
+  assert.equal(lines[2], 'Basic Salary  60,000.00');
+  assert.equal(lines[3], 'Gross Earnings  1,20,000.00');
+  assert.equal(lines[4], 'Income Tax / TDS  11,000.00');
+
+  const mockPdfjs = {
+    getDocument() {
+      return {
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: async () => ({
+            getTextContent: async () => ({ items: unorderedItems }),
+          }),
+        }),
+      };
+    },
+  };
+  const ext = await extractPdfTextFromBytes(new Uint8Array([37, 80, 68, 70]), { pdfjsModule: mockPdfjs });
+  const parsed = parseTaxDocument(ext.text, { annualizePayslip: true });
+  assert.equal(parsed.meta.pan, 'PQRST9012L');
+  assert.equal(parsed.prefill.grossSalary, 1440000);
+  assert.equal(parsed.prefill.basicPlusDa, 720000);
+  assert.equal(parsed.prefill.tdsPaid, 132000);
+});
+
 console.log(`\nAll ${passed} TaxEase India tax-engine & parser assertions PASSED.`);

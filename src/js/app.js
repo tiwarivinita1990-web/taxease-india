@@ -12,6 +12,7 @@ import {
 } from './tax-engine.js';
 import { calculateFoTurnover, calculatePresumptiveTax } from './fo-audit.js';
 import { parseTaxDocument } from './ais-parser.js';
+import { extractPdfTextFromBytes } from './pdf-reader.js';
 import {
   SAMPLE_SALARIED_FO_AIS_JSON,
   SAMPLE_FREELANCER_26AS_CSV,
@@ -499,18 +500,115 @@ document.addEventListener('DOMContentLoaded', () => {
     applyBtn.disabled = false;
   }
 
-  function runAisParse(rawText) {
+  let lastRawDocText = '';
+  let lastUploadSourceLabel = '';
+
+  function applyParsedDocToWorkbench(parsed, { sourceName = '', applyComparator = true } = {}) {
+    if (!parsed) return;
+    if (applyComparator) {
+      const current = readComparatorInputs();
+      const p = parsed.prefill || {};
+      const nextInputs = {
+        ...current,
+        grossSalary: p.grossSalary || current.grossSalary,
+        basicPlusDa: p.basicPlusDa || (p.grossSalary ? Math.round(p.grossSalary * 0.5) : current.basicPlusDa),
+        tdsPaid: p.tdsPaid || current.tdsPaid,
+        hraExemption: p.hraExemption || current.hraExemption,
+        employerNps80CCD2: p.employerNps80CCD2 || current.employerNps80CCD2,
+        sec80C: p.sec80C || current.sec80C,
+        sec80D: p.sec80D || current.sec80D,
+        otherOldDeductions: p.otherOldDeductions || current.otherOldDeductions,
+        ...(p.businessProfit ? { businessProfit: p.businessProfit, isPresumptive: Boolean(p.isPresumptive) } : {}),
+        ...(p.savingsInterest ? { savingsInterest: p.savingsInterest } : {}),
+        ...(p.otherIncome ? { otherIncome: p.otherIncome } : {}),
+        ...(p.stcg111A ? { stcg111A: p.stcg111A } : {}),
+        ...(p.ltcg112A ? { ltcg112A: p.ltcg112A } : {}),
+      };
+      writeComparatorInputs(nextInputs);
+
+      // Sync Module 3B Form 16 vs AIS Reconciler inputs automatically
+      const fmt = parsed.meta?.format || '';
+      if (fmt === 'salary-pdf' || fmt === 'form16' || fmt === 'form16-pdf') {
+        if ($('rec-f16-sal') && p.grossSalary > 0) $('rec-f16-sal').value = String(p.grossSalary);
+        if ($('rec-f16-tds') && p.tdsPaid >= 0) $('rec-f16-tds').value = String(p.tdsPaid);
+      } else {
+        if ($('rec-ais-sal') && p.grossSalary > 0) $('rec-ais-sal').value = String(p.grossSalary);
+        if ($('rec-ais-tds') && p.tdsPaid >= 0) $('rec-ais-tds').value = String(p.tdsPaid);
+        if ($('rec-ais-int') && (p.savingsInterest + p.otherIncome) > 0) {
+          $('rec-ais-int').value = String(p.savingsInterest + p.otherIncome);
+        }
+      }
+      if (typeof renderForm16Reconciler === 'function') renderForm16Reconciler();
+    }
+
+    const statusBanner = $('top-doc-status');
+    if (statusBanner && sourceName) {
+      statusBanner.hidden = false;
+      statusBanner.className = 'notice notice--success';
+      const fmtLabel = String(parsed.meta?.format || 'doc').toUpperCase();
+      const multNote = parsed.meta?.isMonthlyPayslip
+        ? ` (${parsed.meta.annualMultiplier}× Monthly->Annual)`
+        : '';
+      statusBanner.textContent = `Loaded "${sourceName}" [${fmtLabel}${multNote}] locally -> Gross Salary: ${formatINR(parsed.prefill.grossSalary)}, TDS: ${formatINR(parsed.prefill.tdsPaid)}, Sec 80C/PF: ${formatINR(parsed.prefill.sec80C)} applied to Tax Comparator & Reconciler.`;
+    }
+  }
+
+  function runAisParse(rawText, opts = {}) {
     try {
-      lastParsedAis = parseTaxDocument(rawText);
+      const annualizePayslip = $('chk-annualize-payslip') ? $('chk-annualize-payslip').checked : true;
+      lastRawDocText = rawText;
+      lastParsedAis = parseTaxDocument(rawText, { annualizePayslip });
       renderAisResult();
-      showToast(`Parsed ${lastParsedAis.summary.totalEntries} entries locally`, 'success');
+      if (opts.autoApply) {
+        applyParsedDocToWorkbench(lastParsedAis, { sourceName: opts.sourceName || lastUploadSourceLabel || 'Uploaded File', applyComparator: true });
+      }
+      showToast(`Extracted ${lastParsedAis.summary.totalEntries} local entries (${lastParsedAis.meta.format.toUpperCase()})`, 'success');
     } catch (err) {
+      const statusBanner = $('top-doc-status');
+      if (statusBanner && opts.sourceName) {
+        statusBanner.hidden = false;
+        statusBanner.className = 'notice notice--warn';
+        statusBanner.textContent = err.message || 'Unable to parse file';
+      }
       showToast(err.message || 'Unable to parse document', 'warn');
     }
   }
 
+  async function handleLocalTaxFile(file, { password = '', autoApply = true } = {}) {
+    if (!file) return;
+    lastUploadSourceLabel = file.name;
+    const statusBanner = $('top-doc-status');
+    if (statusBanner) {
+      statusBanner.hidden = false;
+      statusBanner.className = 'notice notice--info';
+      statusBanner.textContent = `Reading "${file.name}" (${(file.size / 1024).toFixed(1)} KB) 100% locally in browser…`;
+    }
+    try {
+      let textContent = '';
+      if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+        const bytes = await file.arrayBuffer();
+        const extracted = await extractPdfTextFromBytes(bytes, {
+          password: password.trim(),
+          vendorBaseUrl: './assets/vendor',
+        });
+        textContent = extracted.text;
+      } else {
+        textContent = await file.text();
+      }
+      $('ais-raw-input').value = textContent;
+      runAisParse(textContent, { autoApply, sourceName: file.name });
+    } catch (err) {
+      if (statusBanner) {
+        statusBanner.hidden = false;
+        statusBanner.className = 'notice notice--warn';
+        statusBanner.textContent = err.message || 'Failed to read local file.';
+      }
+      showToast(err.message || 'Failed to read local file.', 'warn');
+    }
+  }
+
   $('btn-parse-ais').addEventListener('click', () => {
-    runAisParse($('ais-raw-input').value);
+    runAisParse($('ais-raw-input').value, { autoApply: false });
   });
 
   $('btn-sample-ais-json').addEventListener('click', () => {
@@ -528,17 +626,31 @@ document.addEventListener('DOMContentLoaded', () => {
     runAisParse(SAMPLE_FORM16_TEXT);
   });
 
-  $('ais-file-upload').addEventListener('change', (ev) => {
+  $('ais-file-upload').addEventListener('change', async (ev) => {
     const file = ev.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = String(reader.result || '');
-      $('ais-raw-input').value = content;
-      runAisParse(content);
-    };
-    reader.readAsText(file);
+    const pwd = $('ais-pdf-password')?.value || $('top-doc-password')?.value || '';
+    await handleLocalTaxFile(file, { password: pwd, autoApply: true });
+    ev.target.value = '';
   });
+
+  if ($('top-doc-upload')) {
+    $('top-doc-upload').addEventListener('change', async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const pwd = $('top-doc-password')?.value || $('ais-pdf-password')?.value || '';
+      await handleLocalTaxFile(file, { password: pwd, autoApply: true });
+      ev.target.value = '';
+    });
+  }
+
+  if ($('chk-annualize-payslip')) {
+    $('chk-annualize-payslip').addEventListener('change', () => {
+      if (lastRawDocText) {
+        runAisParse(lastRawDocText, { autoApply: true, sourceName: lastUploadSourceLabel || 'Salary Document' });
+      }
+    });
+  }
 
   document.querySelectorAll('[data-lang]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -554,12 +666,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('btn-apply-ais-to-calc').addEventListener('click', () => {
     if (!lastParsedAis) return;
-    const current = readComparatorInputs();
-    writeComparatorInputs({
-      ...current,
-      ...lastParsedAis.prefill,
-    });
-    showToast('Extracted AIS/26AS numbers applied to TY 2026-27 Comparator', 'success');
+    applyParsedDocToWorkbench(lastParsedAis, { sourceName: lastUploadSourceLabel || 'Parsed Document', applyComparator: true });
+    showToast('Extracted Salary / Form 16 / AIS figures applied to TY 2026-27 Comparator', 'success');
     $('comparator').scrollIntoView({ behavior: 'smooth' });
   });
 
@@ -953,6 +1061,52 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     showToast('Downloaded CA-ready Tax Summary HTML', 'success');
   });
+
+  if ($('btn-vault-export-json')) {
+    $('btn-vault-export-json').addEventListener('click', async () => {
+      const reports = await vault.listReports();
+      const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'TaxEase India', reports }, null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `taxease-local-vault-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast(`Exported ${reports.length} local vault snapshots (.json)`, 'success');
+    });
+  }
+
+  if ($('vault-import-file')) {
+    $('vault-import-file').addEventListener('change', async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.reports) ? parsed.reports : [];
+        if (list.length === 0) throw new Error('No vault reports found in JSON backup.');
+        let imported = 0;
+        for (const r of list) {
+          if (r?.payload?.inputs) {
+            await vault.saveReport({
+              profileName: r.profile_name || 'Imported Snapshot',
+              notes: r.notes || '',
+              comparison: compareTaxRegimes(r.payload.inputs),
+              foSummary: r.payload.foSummary || null,
+              aisSummary: r.payload.aisSummary || null,
+            });
+            imported++;
+          }
+        }
+        await refreshVaultList();
+        showToast(`Imported ${imported} snapshot(s) from "${file.name}"`, 'success');
+      } catch (err) {
+        showToast(err.message || 'Invalid JSON vault backup file', 'warn');
+      } finally {
+        ev.target.value = '';
+      }
+    });
+  }
 
   // Initialize default states cleanly
   writeComparatorInputs(PRESETS.salariedEquity);
