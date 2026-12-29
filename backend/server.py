@@ -48,6 +48,24 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS customer_feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project TEXT NOT NULL,
+                page_path TEXT NOT NULL DEFAULT '/',
+                page_title TEXT NOT NULL DEFAULT '',
+                author TEXT NOT NULL DEFAULT 'Guest User',
+                category TEXT NOT NULL DEFAULT 'bug',
+                sentiment TEXT NOT NULL DEFAULT 'improve',
+                rating INTEGER NOT NULL DEFAULT 5,
+                comment TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'Open',
+                upvotes INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         conn.commit()
 
 
@@ -237,7 +255,88 @@ def delete_report(report_id: int) -> Dict[str, Any]:
     return {"deleted": True, "id": report_id}
 
 
+class FeedbackCreate(BaseModel):
+    project: str = Field(default="taxease-india", max_length=64)
+    pagePath: str = Field(default="/", max_length=240)
+    pageTitle: str = Field(default="", max_length=200)
+    author: str = Field(default="Guest User", max_length=80)
+    category: str = Field(default="bug", max_length=32)
+    sentiment: str = Field(default="improve", max_length=24)
+    rating: int = Field(default=5, ge=1, le=5)
+    comment: str = Field(..., min_length=1, max_length=2000)
+
+
+@app.get("/api/feedback")
+def list_feedback(project: str = "taxease-india", limit: int = 50) -> Dict[str, Any]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, project, page_path AS pagePath, page_title AS pageTitle,
+                   author, category, sentiment, rating, comment, status, upvotes,
+                   created_at AS createdAt
+            FROM customer_feedback WHERE project = ? ORDER BY id DESC LIMIT ?
+            """,
+            (project, max(1, min(100, int(limit)))),
+        ).fetchall()
+    return {"ok": True, "items": [dict(r) for r in rows]}
+
+
+@app.post("/api/feedback")
+def create_feedback(body: FeedbackCreate) -> Dict[str, Any]:
+    created_at = datetime.now(timezone.utc).isoformat()
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO customer_feedback
+                (project, page_path, page_title, author, category, sentiment, rating, comment, status, upvotes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', 0, ?)
+            """,
+            (
+                body.project.strip() or "taxease-india",
+                body.pagePath.strip() or "/",
+                body.pageTitle.strip(),
+                body.author.strip() or "Guest User",
+                body.category.strip() or "bug",
+                body.sentiment.strip() or "improve",
+                body.rating,
+                body.comment.strip(),
+                created_at,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT id, project, page_path AS pagePath, page_title AS pageTitle,
+                   author, category, sentiment, rating, comment, status, upvotes,
+                   created_at AS createdAt
+            FROM customer_feedback WHERE id = ?
+            """,
+            (cur.lastrowid,),
+        ).fetchone()
+    return {"ok": True, "item": dict(row)}
+
+
+@app.post("/api/feedback/{item_id}/upvote")
+def upvote_feedback(item_id: int) -> Dict[str, Any]:
+    with get_conn() as conn:
+        cur = conn.execute("UPDATE customer_feedback SET upvotes = upvotes + 1 WHERE id = ?", (item_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Feedback item not found")
+        row = conn.execute(
+            """
+            SELECT id, project, page_path AS pagePath, page_title AS pageTitle,
+                   author, category, sentiment, rating, comment, status, upvotes,
+                   created_at AS createdAt
+            FROM customer_feedback WHERE id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+    return {"ok": True, "item": dict(row)}
+
+
 if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run("server:app", host="127.0.0.1", port=8001, reload=False)
+

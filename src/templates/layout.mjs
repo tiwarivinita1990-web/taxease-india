@@ -68,6 +68,8 @@ export function renderLayout({
 
   ${bodyHtml}
 
+  <section id="customer-feedback-section" class="cpfb-section container" data-repo="taxease-india" data-project="TaxEase India" data-api-port="8001" data-lang="en" data-theme="light"></section>
+
   <footer class="site-footer">
     <div class="container footer-grid">
       <div>
@@ -89,6 +91,7 @@ export function renderLayout({
 
   <div id="app-toast" class="toast" role="status" aria-live="polite"></div>
   ${includeAppScript ? `<script type="module" src="${prefix}assets/js/app.js"></script>` : ''}
+  <script src="${prefix}assets/js/feedback-widget.js" defer></script>
 </body>
 </html>
 `;
