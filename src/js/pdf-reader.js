@@ -39,12 +39,19 @@ export function reconstructPdfLinesFromItems(items) {
     .filter(Boolean);
 }
 
-async function loadPdfJs(vendorBaseUrl = './assets/vendor') {
+function resolveVendorUrl(relPath, vendorBaseUrl) {
+  if (vendorBaseUrl && /^(https?:|file:|\/)/.test(vendorBaseUrl)) {
+    return `${String(vendorBaseUrl).replace(/\/$/, '')}/${relPath}`;
+  }
+  return new URL(`../vendor/${relPath}`, import.meta.url).href;
+}
+
+async function loadPdfJs(vendorBaseUrl) {
   if (cachedPdfjs) return cachedPdfjs;
-  const cleanBase = String(vendorBaseUrl || './assets/vendor').replace(/\/$/, '');
-  const mod = await import(`${cleanBase}/pdf.min.mjs`);
+  const modUrl = resolveVendorUrl('pdf.min.mjs', vendorBaseUrl);
+  const mod = await import(modUrl);
   if (mod.GlobalWorkerOptions) {
-    mod.GlobalWorkerOptions.workerSrc = `${cleanBase}/pdf.worker.min.mjs`;
+    mod.GlobalWorkerOptions.workerSrc = resolveVendorUrl('pdf.worker.min.mjs', vendorBaseUrl);
   }
   cachedPdfjs = mod;
   return mod;
@@ -54,15 +61,14 @@ async function loadPdfJs(vendorBaseUrl = './assets/vendor') {
  * Extracts readable line-aligned text across all pages of a PDF ArrayBuffer / Uint8Array.
  * Supports password-protected PDFs (e.g. Form 16 / AIS / Bank Statements).
  */
-export async function extractPdfTextFromBytes(bytes, { password = '', vendorBaseUrl = './assets/vendor', disableWorker = false, pdfjsModule = null } = {}) {
+export async function extractPdfTextFromBytes(bytes, { password = '', vendorBaseUrl = '', disableWorker = false, pdfjsModule = null } = {}) {
   const pdfjs = pdfjsModule || (await loadPdfJs(vendorBaseUrl));
-  const cleanBase = String(vendorBaseUrl || './assets/vendor').replace(/\/$/, '');
 
   const loadingTask = pdfjs.getDocument({
     data: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
     password: password || undefined,
     disableWorker,
-    standardFontDataUrl: `${cleanBase}/standard_fonts/`,
+    standardFontDataUrl: resolveVendorUrl('standard_fonts/', vendorBaseUrl),
   });
 
   let pdf;
