@@ -568,6 +568,115 @@ export const INDEX_BODY_HTML = `
     </section>
 
     <!-- MODULE 4: TAX REPORT VAULT & DEPT API BLUEPRINT -->
+    <!-- MODULE 3B: CRYPTO VDA 115BBH, LTCG HARVESTING & FORM 16 VS AIS RECONCILER -->
+    <section id="vda-reconcile" class="module-section">
+      <div class="module-header">
+        <div>
+          <span class="module-tag">Module 3B · ClearTax/Quicko Parity Pack</span>
+          <h2>Crypto VDA (30% u/s 115BBH), ₹1.25L LTCG Harvesting &amp; Form 16 vs AIS Reconciler</h2>
+          <p class="module-desc">Calculate 30% VDA tax + 1% TDS credit u/s 194S, unlock remaining ₹1.25 Lakh Sec 112A tax-free Equity LTCG harvesting room, and catch Form 16 vs AIS/26AS mismatches or mandatory Foreign RSU Schedule FA triggers before filing.</p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" id="btn-fill-sample-reconcile" class="btn btn-secondary">Load Sample Salaried + Crypto + RSU Case</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <!-- LEFT: CRYPTO VDA & LTCG HARVESTING -->
+        <div class="surface-card">
+          <div class="form-group-title">1. Crypto / VDA (Sec 115BBH / 194S) &amp; Equity LTCG Harvesting</div>
+          <div class="fields-grid">
+            <div class="field">
+              <label for="vda-gains">Net Crypto / VDA Profit (₹) <span class="field-hint">30% + 4% Cess; Loss Cannot Offset</span></label>
+              <input type="number" id="vda-gains" step="1000" value="185000" />
+            </div>
+            <div class="field">
+              <label for="vda-tds">1% VDA TDS Deducted u/s 194S (₹)</label>
+              <input type="number" id="vda-tds" min="0" step="100" value="14500" />
+            </div>
+            <div class="field">
+              <label for="harvest-realized">Booked Equity LTCG This FY (₹) <span class="field-hint">Sec 112A Exempt up to ₹1.25L</span></label>
+              <input type="number" id="harvest-realized" min="0" step="1000" value="48000" />
+            </div>
+            <div class="field">
+              <label for="harvest-unrealized">Unrealized Eligible Equity LTCG (₹) <span class="field-hint">Available to Harvest</span></label>
+              <input type="number" id="harvest-unrealized" min="0" step="1000" value="95000" />
+            </div>
+          </div>
+
+          <div class="kpi-grid" style="margin-top:14px;">
+            <div class="kpi-tile">
+              <span class="kpi-label">Total VDA Tax (30% + 4% Cess)</span>
+              <span class="kpi-val num" id="out-vda-tax">₹0</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-label">Net VDA Payable / (194S Refund)</span>
+              <span class="kpi-val num text-teal" id="out-vda-net">₹0</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-label">Unused ₹1.25L LTCG Room</span>
+              <span class="kpi-val num" id="out-harvest-room">₹0</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-label">Est. Future Tax Saved via Harvest</span>
+              <span class="kpi-val num text-teal" id="out-harvest-saved">₹0</span>
+            </div>
+          </div>
+          <div id="out-vda-note" class="notice notice--info" style="margin-top:12px;"></div>
+        </div>
+
+        <!-- RIGHT: FORM 16 VS AIS & FOREIGN RSU / SCHEDULE FA -->
+        <div class="surface-card">
+          <div class="form-group-title">2. Form 16 vs AIS Reconciler &amp; Schedule FA Check</div>
+          <div class="fields-grid">
+            <div class="field">
+              <label for="rec-f16-sal">Form 16 Gross Salary (₹)</label>
+              <input type="number" id="rec-f16-sal" min="0" step="1000" value="1840000" />
+            </div>
+            <div class="field">
+              <label for="rec-ais-sal">AIS Gross Salary (₹)</label>
+              <input type="number" id="rec-ais-sal" min="0" step="1000" value="1840000" />
+            </div>
+            <div class="field">
+              <label for="rec-f16-tds">Form 16 Total TDS (₹)</label>
+              <input type="number" id="rec-f16-tds" min="0" step="500" value="198500" />
+            </div>
+            <div class="field">
+              <label for="rec-ais-tds">AIS / 26AS Total TDS Credit (₹)</label>
+              <input type="number" id="rec-ais-tds" min="0" step="500" value="207700" />
+            </div>
+            <div class="field">
+              <label for="rec-ais-int">AIS Bank/FD Interest (₹)</label>
+              <input type="number" id="rec-ais-int" min="0" step="500" value="24500" />
+            </div>
+            <div class="field">
+              <label for="rec-dec-int">Declared Interest in ITR (₹)</label>
+              <input type="number" id="rec-dec-int" min="0" step="500" value="14000" />
+            </div>
+            <div class="field">
+              <label for="rec-ais-div">AIS Dividends (₹)</label>
+              <input type="number" id="rec-ais-div" min="0" step="500" value="18000" />
+            </div>
+            <div class="field">
+              <label for="rec-dec-div">Declared Dividends (₹)</label>
+              <input type="number" id="rec-dec-div" min="0" step="500" value="18000" />
+            </div>
+            <div class="field">
+              <label for="rec-rsu">Foreign ESOP / RSU Vested (₹)</label>
+              <input type="number" id="rec-rsu" min="0" step="1000" value="320000" />
+            </div>
+            <div class="field">
+              <label for="rec-fa">Foreign Bank / Equity Holdings (₹)</label>
+              <input type="number" id="rec-fa" min="0" step="1000" value="0" />
+            </div>
+          </div>
+
+          <div id="out-reconcile-status" class="notice notice--info" style="margin-top:12px;"></div>
+          <ul id="out-reconcile-flags" style="margin:10px 0 0;padding-left:18px;font-size:0.9rem;line-height:1.5;"></ul>
+        </div>
+      </div>
+    </section>
+
     <section id="vault" class="module-section">
       <div class="module-header">
         <div>

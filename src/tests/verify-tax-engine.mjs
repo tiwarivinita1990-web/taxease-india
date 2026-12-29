@@ -178,4 +178,62 @@ check('AIS JSON, 26AS CSV, and Form 16 parsers extract totals & detect discrepan
   assert.equal(f16.prefill.tdsPaid, 198500);
 });
 
+const { computeVdaAndHarvesting, reconcileForm16VsAis } = await import('../js/tax-engine.js');
+
+check('Crypto VDA u/s 115BBH applies 30% + 4% cess with 194S credit and Rs 1.25L LTCG Harvesting', () => {
+  const pos = computeVdaAndHarvesting({
+    vdaGains: 100000,
+    vdaTds194S: 12000,
+    realizedEquityLtcg: 45000,
+    unrealizedEquityLtcg: 150000,
+  });
+  assert.equal(pos.baseVdaTax, 30000);
+  assert.equal(pos.vdaCess, 1200);
+  assert.equal(pos.totalVdaTax, 31200);
+  assert.equal(pos.netVdaPayable, 19200);
+  assert.equal(pos.remainingExemptionRoom, 80000);
+  assert.equal(pos.harvestableGainNow, 80000);
+  assert.equal(pos.futureTaxSaved, 10400);
+
+  const loss = computeVdaAndHarvesting({
+    vdaGains: -50000,
+    vdaTds194S: 4500,
+    realizedEquityLtcg: 125000,
+    unrealizedEquityLtcg: 50000,
+  });
+  assert.equal(loss.totalVdaTax, 0);
+  assert.equal(loss.unabsorbedVdaLoss, 50000);
+  assert.equal(loss.vdaTdsRefund, 4500);
+  assert.equal(loss.remainingExemptionRoom, 0);
+});
+
+check('Form 16 vs AIS Reconciler detects salary/TDS mismatch & flags Schedule FA ITR-2', () => {
+  const mismatch = reconcileForm16VsAis({
+    form16Salary: 1840000,
+    aisSalary: 1900000,
+    form16Tds: 210000,
+    aisTds: 202000,
+    bankInterestAis: 25000,
+    declaredInterest: 10000,
+    rsuVestInr: 450000,
+  });
+  assert.equal(mismatch.status, 'MISMATCH_DETECTED');
+  assert.equal(mismatch.requiresForeignSchedule, true);
+  assert.ok(mismatch.recommendedItr.includes('ITR-2'));
+  assert.ok(mismatch.flags.some((f) => f.title.includes('Salary Mismatch')));
+  assert.ok(mismatch.flags.some((f) => f.title.includes('TDS Shortfall')));
+  assert.ok(mismatch.flags.some((f) => f.title.includes('Schedule FA')));
+
+  const clean = reconcileForm16VsAis({
+    form16Salary: 1500000,
+    aisSalary: 1500000,
+    form16Tds: 150000,
+    aisTds: 150000,
+    bankInterestAis: 12000,
+    declaredInterest: 12000,
+  });
+  assert.equal(clean.status, 'RECONCILED');
+  assert.equal(clean.flags.length, 0);
+});
+
 console.log(`\nAll ${passed} TaxEase India tax-engine & parser assertions PASSED.`);

@@ -638,3 +638,132 @@ export function calculateHraExemption({ basicSalary, da = 0, hraReceived, rentPa
   const rule3 = Math.max(0, rent - 0.1 * basic);
   return Math.round(Math.min(rule1, rule2, rule3));
 }
+
+/**
+ * Crypto / Virtual Digital Asset (VDA) Tax u/s 115BBH (30% + 4% Cess),
+ * 1% TDS credit u/s 194S, and Rs 1.25L Equity LTCG Tax-Harvesting Optimizer u/s 112A.
+ */
+export function computeVdaAndHarvesting(raw = {}) {
+  const vdaGains = parseSignedNumber(raw.vdaGains ?? raw.vdaNetProfit ?? 0);
+  const vdaTds194S = clampNonNegative(raw.vdaTds194S ?? 0);
+  const realizedLtcg = clampNonNegative(raw.realizedEquityLtcg ?? 0);
+  const unrealizedLtcg = clampNonNegative(raw.unrealizedEquityLtcg ?? 0);
+
+  const taxableVdaGain = vdaGains > 0 ? Math.round(vdaGains) : 0;
+  const unabsorbedVdaLoss = vdaGains < 0 ? Math.round(Math.abs(vdaGains)) : 0;
+  const baseVdaTax = Math.round(taxableVdaGain * 0.30);
+  const vdaCess = Math.round(baseVdaTax * TAX_YEAR_META.cessRate);
+  const totalVdaTax = baseVdaTax + vdaCess;
+  const netVdaPayable = Math.max(0, totalVdaTax - Math.round(vdaTds194S));
+  const vdaTdsRefund = Math.max(0, Math.round(vdaTds194S) - totalVdaTax);
+
+  const exemptionCap = TAX_YEAR_META.ltcg112AExemption; // 125000
+  const usedExemption = Math.min(exemptionCap, Math.round(realizedLtcg));
+  const remainingExemptionRoom = Math.max(0, exemptionCap - usedExemption);
+  const harvestableGainNow = Math.min(remainingExemptionRoom, Math.round(unrealizedLtcg));
+  const futureTaxSaved = Math.round(harvestableGainNow * TAX_YEAR_META.ltcg112ARate * (1 + TAX_YEAR_META.cessRate));
+  const excessTaxableLtcg = Math.max(0, Math.round(realizedLtcg) - exemptionCap);
+
+  return {
+    taxableVdaGain,
+    unabsorbedVdaLoss,
+    baseVdaTax,
+    vdaCess,
+    totalVdaTax,
+    vdaTds194S: Math.round(vdaTds194S),
+    netVdaPayable,
+    vdaTdsRefund,
+    exemptionCap,
+    usedExemption,
+    remainingExemptionRoom,
+    harvestableGainNow,
+    futureTaxSaved,
+    excessTaxableLtcg,
+  };
+}
+
+/**
+ * Form 16 vs AIS / 26AS Mismatch Reconciler & Schedule FA / Foreign RSU Readiness Checker.
+ */
+export function reconcileForm16VsAis(raw = {}) {
+  const form16Salary = clampNonNegative(raw.form16Salary ?? 0);
+  const aisSalary = clampNonNegative(raw.aisSalary ?? 0);
+  const form16Tds = clampNonNegative(raw.form16Tds ?? 0);
+  const aisTds = clampNonNegative(raw.aisTds ?? 0);
+  const interestAis = clampNonNegative(raw.bankInterestAis ?? 0);
+  const interestDeclared = clampNonNegative(raw.declaredInterest ?? 0);
+  const dividendAis = clampNonNegative(raw.dividendAis ?? 0);
+  const dividendDeclared = clampNonNegative(raw.declaredDividend ?? 0);
+  const foreignAssetsInr = clampNonNegative(raw.foreignAssetsInr ?? 0);
+  const rsuVestInr = clampNonNegative(raw.rsuVestInr ?? 0);
+
+  const salaryDiff = Math.round(aisSalary - form16Salary);
+  const tdsDiff = Math.round(aisTds - form16Tds);
+  const interestDiff = Math.round(interestAis - interestDeclared);
+  const dividendDiff = Math.round(dividendAis - dividendDeclared);
+
+  const flags = [];
+  if (Math.abs(salaryDiff) > 1000) {
+    flags.push({
+      severity: 'mismatch',
+      title: `Salary Mismatch (${formatINR(Math.abs(salaryDiff))})`,
+      detail: salaryDiff > 0
+        ? 'AIS shows higher salary than Form 16 — check un-mapped bonus, previous employer, or perquisites before filing.'
+        : 'Form 16 exceeds AIS — check quarterly TDS return (24Q Q4) update or exempt allowances.',
+    });
+  }
+  if (tdsDiff < 0) {
+    flags.push({
+      severity: 'mismatch',
+      title: `TDS Shortfall in AIS/26AS (${formatINR(Math.abs(tdsDiff))})`,
+      detail: 'Employer/deductor deducted TDS in Form 16 that is not yet reflected in 26AS/AIS. Do not file ITR until trace updates.',
+    });
+  } else if (tdsDiff > 0) {
+    flags.push({
+      severity: 'info',
+      title: `Extra TDS Credit in AIS (+${formatINR(tdsDiff)})`,
+      detail: 'AIS reflects extra TDS (bank FD, dividends, or 194S/194J) — claim this in Schedule TDS2.',
+    });
+  }
+  if (interestDiff > 500) {
+    flags.push({
+      severity: 'warning',
+      title: `Unreported AIS Savings/FD Interest (+${formatINR(interestDiff)})`,
+      detail: 'AIS tracks bank interest across all accounts; leaving this out triggers u/s 143(1) defective notice.',
+    });
+  }
+  if (dividendDiff > 500) {
+    flags.push({
+      severity: 'warning',
+      title: `Unreported Dividend Income (+${formatINR(dividendDiff)})`,
+      detail: 'Verify AIS dividend entries and enter quarterly breakup in Income from Other Sources.',
+    });
+  }
+
+  const requiresForeignSchedule = foreignAssetsInr > 0 || rsuVestInr > 0;
+  if (requiresForeignSchedule) {
+    flags.push({
+      severity: 'warning',
+      title: 'Mandatory Schedule FA & ITR-2 / ITR-3 Required',
+      detail: `Foreign RSUs/ESOPs or offshore holdings (${formatINR(foreignAssetsInr + rsuVestInr)}) disqualify ITR-1 Sahaj. Declare calendar-year peak & closing balance in Schedule FA to prevent Black Money Act penalties.`,
+    });
+  }
+
+  const status = flags.some((f) => f.severity === 'mismatch')
+    ? 'MISMATCH_DETECTED'
+    : flags.some((f) => f.severity === 'warning')
+      ? 'REVIEW_REQUIRED'
+      : 'RECONCILED';
+
+  return {
+    status,
+    recommendedItr: requiresForeignSchedule ? 'ITR-2 / ITR-3 (Schedule FA Mandatory)' : 'ITR-1 / ITR-2 Eligible',
+    salaryDiff,
+    tdsDiff,
+    interestDiff,
+    dividendDiff,
+    requiresForeignSchedule,
+    flags,
+  };
+}
+

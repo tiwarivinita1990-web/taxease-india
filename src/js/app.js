@@ -6,6 +6,8 @@
 import {
   compareTaxRegimes,
   calculateHraExemption,
+  computeVdaAndHarvesting,
+  reconcileForm16VsAis,
   formatINR,
 } from './tax-engine.js';
 import { calculateFoTurnover, calculatePresumptiveTax } from './fo-audit.js';
@@ -677,6 +679,119 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast(`Applied ${pres.scheme} Profit (${formatINR(pres.taxableProfitForComparator)}) to Comparator`, 'success');
     $('comparator').scrollIntoView({ behavior: 'smooth' });
   });
+
+  // -----------------------------
+  // MODULE 3B: CRYPTO VDA, LTCG HARVESTING & FORM 16 VS AIS RECONCILER
+  // -----------------------------
+  function renderVdaAndHarvesting() {
+    if (!$('vda-gains')) return;
+    const res = computeVdaAndHarvesting({
+      vdaGains: $('vda-gains').value,
+      vdaTds194S: $('vda-tds').value,
+      realizedEquityLtcg: $('harvest-realized').value,
+      unrealizedEquityLtcg: $('harvest-unrealized').value,
+    });
+    $('out-vda-tax').textContent = formatINR(res.totalVdaTax);
+    $('out-vda-net').textContent =
+      res.vdaTdsRefund > 0
+        ? `(${formatINR(res.vdaTdsRefund)} Refund)`
+        : formatINR(res.netVdaPayable);
+    $('out-harvest-room').textContent = formatINR(res.remainingExemptionRoom);
+    $('out-harvest-saved').textContent = formatINR(res.futureTaxSaved);
+
+    const noteEl = $('out-vda-note');
+    if (res.unabsorbedVdaLoss > 0) {
+      noteEl.className = 'notice notice--warn';
+      noteEl.textContent = `VDA Loss of ${formatINR(res.unabsorbedVdaLoss)} cannot be set off against salary, business, or stock gains u/s 115BBH. Harvest ${formatINR(res.harvestableGainNow)} in Equity LTCG before 31 Mar to save ${formatINR(res.futureTaxSaved)} future tax.`;
+    } else {
+      noteEl.className = 'notice notice--info';
+      noteEl.textContent = `Harvest Suggestion: You can book up to ${formatINR(res.harvestableGainNow)} of tax-free Equity LTCG before 31 Mar (saves ${formatINR(res.futureTaxSaved)} at 12.5% + 4% cess u/s 112A).`;
+    }
+  }
+
+  function renderForm16Reconciler() {
+    if (!$('rec-f16-sal')) return;
+    const rec = reconcileForm16VsAis({
+      form16Salary: $('rec-f16-sal').value,
+      aisSalary: $('rec-ais-sal').value,
+      form16Tds: $('rec-f16-tds').value,
+      aisTds: $('rec-ais-tds').value,
+      bankInterestAis: $('rec-ais-int').value,
+      declaredInterest: $('rec-dec-int').value,
+      dividendAis: $('rec-ais-div').value,
+      declaredDividend: $('rec-dec-div').value,
+      rsuVestInr: $('rec-rsu').value,
+      foreignAssetsInr: $('rec-fa').value,
+    });
+    const statusEl = $('out-reconcile-status');
+    const flagsEl = $('out-reconcile-flags');
+    statusEl.className =
+      rec.status === 'MISMATCH_DETECTED'
+        ? 'notice notice--warn'
+        : rec.status === 'REVIEW_REQUIRED'
+          ? 'notice notice--warn'
+          : 'notice notice--info';
+    statusEl.innerHTML = `<strong>Status: ${escapeHtml(rec.status.replace(/_/g, ' '))}</strong> · Recommended Filing Form: <strong>${escapeHtml(rec.recommendedItr)}</strong>`;
+    if (rec.flags.length === 0) {
+      flagsEl.innerHTML = '<li style="color:#0F766E;">All checked Form 16, AIS, Interest &amp; Foreign Asset disclosures match cleanly.</li>';
+    } else {
+      flagsEl.innerHTML = rec.flags
+        .map((f) => `<li><strong>${escapeHtml(f.title)}:</strong> ${escapeHtml(f.detail)}</li>`)
+        .join('');
+    }
+  }
+
+  [
+    'vda-gains',
+    'vda-tds',
+    'harvest-realized',
+    'harvest-unrealized',
+  ].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('input', renderVdaAndHarvesting);
+  });
+
+  [
+    'rec-f16-sal',
+    'rec-ais-sal',
+    'rec-f16-tds',
+    'rec-ais-tds',
+    'rec-ais-int',
+    'rec-dec-int',
+    'rec-ais-div',
+    'rec-dec-div',
+    'rec-rsu',
+    'rec-fa',
+  ].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('input', renderForm16Reconciler);
+  });
+
+  const fillSampleReconcileBtn = $('btn-fill-sample-reconcile');
+  if (fillSampleReconcileBtn) {
+    fillSampleReconcileBtn.addEventListener('click', () => {
+      $('vda-gains').value = '240000';
+      $('vda-tds').value = '19500';
+      $('harvest-realized').value = '35000';
+      $('harvest-unrealized').value = '120000';
+      $('rec-f16-sal').value = '1840000';
+      $('rec-ais-sal').value = '1895000';
+      $('rec-f16-tds').value = '210000';
+      $('rec-ais-tds').value = '204000';
+      $('rec-ais-int').value = '26500';
+      $('rec-dec-int').value = '12000';
+      $('rec-ais-div').value = '18000';
+      $('rec-dec-div').value = '12000';
+      $('rec-rsu').value = '480000';
+      $('rec-fa').value = '350000';
+      renderVdaAndHarvesting();
+      renderForm16Reconciler();
+      showToast('Loaded Sample Salaried + VDA + Foreign RSU Mismatch Case', 'info');
+    });
+  }
+
+  renderVdaAndHarvesting();
+  renderForm16Reconciler();
 
   // -----------------------------
   // MODULE 4: REPORT VAULT & CA EXPORT
