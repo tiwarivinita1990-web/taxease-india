@@ -34,6 +34,9 @@ export function renderLayout({
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${description}" />
   <meta property="og:url" content="${canonicalUrl}" />
+  <meta property="og:site_name" content="TaxEase India" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#163A5F" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
