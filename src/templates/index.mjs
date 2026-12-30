@@ -594,7 +594,7 @@ export const INDEX_BODY_HTML = `
     <section id="vda-reconcile" class="module-section">
       <div class="module-header">
         <div>
-          <span class="module-tag">Module 3B · ClearTax/Quicko Parity Pack</span>
+          <span class="module-tag">Module 3B · Tax Planning &amp; Reconciliation Pack</span>
           <h2>Crypto VDA (30% u/s 115BBH), ₹1.25L LTCG Harvesting &amp; Form 16 vs AIS Reconciler</h2>
           <p class="module-desc">Calculate 30% VDA tax + 1% TDS credit u/s 194S, unlock remaining ₹1.25 Lakh Sec 112A tax-free Equity LTCG harvesting room, and catch Form 16 vs AIS/26AS mismatches or mandatory Foreign RSU Schedule FA triggers before filing.</p>
         </div>

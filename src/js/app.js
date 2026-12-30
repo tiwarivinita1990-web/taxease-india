@@ -34,7 +34,7 @@ const PRESETS = {
     grossSalary: 1275000,
     basicPlusDa: 640000,
     businessProfit: 0,
-    savingsInterest: 8500,
+    savingsInterest: 0,
     otherIncome: 0,
     stcg111A: 0,
     ltcg112A: 0,
