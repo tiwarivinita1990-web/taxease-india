@@ -138,7 +138,7 @@ export const INDEX_BODY_HTML = `
               <span>Upload Salary / Form 16 / AIS PDF</span>
               <input type="file" id="top-doc-upload" accept=".pdf,.json,.csv,.txt" />
             </label>
-            <input type="password" id="top-doc-password" placeholder="PDF Password (if locked)" style="width:170px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
+            <input type="password" id="top-doc-password" placeholder="PDF Password (if locked)" style="width:205px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
             <label class="checkbox-row" style="margin:0; font-size:0.84rem;" title="Multiply monthly Salary Slip figures by 12 for full financial year">
               <input type="checkbox" id="chk-annualize-payslip" checked />
               <span>12× Annualize Monthly Slip</span>
@@ -420,7 +420,7 @@ export const INDEX_BODY_HTML = `
             <span>Upload Salary PDF / Form 16 PDF / AIS / 26AS</span>
             <input type="file" id="ais-file-upload" accept=".pdf,.json,.csv,.txt" />
           </label>
-          <input type="password" id="ais-pdf-password" placeholder="PDF Password (if locked)" style="width:170px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
+          <input type="password" id="ais-pdf-password" placeholder="PDF Password (if locked)" style="width:205px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font-size:0.86rem;" />
           <button type="button" id="btn-sample-ais-json" class="btn btn-secondary">Load Sample Salaried + F&amp;O AIS JSON</button>
           <button type="button" id="btn-sample-26as-csv" class="btn btn-secondary">Load Sample Freelancer 26AS CSV</button>
           <button type="button" id="btn-sample-form16" class="btn btn-secondary">Load Sample Form 16 Summary</button>
